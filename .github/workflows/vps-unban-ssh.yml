@@ -1,0 +1,36 @@
+name: vps-unban-ssh
+on: workflow_dispatch
+jobs:
+  unban:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Unban Mac SSH IP on VPS
+        env:
+          KEY_RSA: ${{ secrets.VPS_SSH_KEY_RSA }}
+          KEY_ED: ${{ secrets.VPS_SSH_KEY_ED25519 }}
+        run: |
+          set +x
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          if [ -n "${KEY_ED:-}" ]; then
+            printf '%s\n' "$KEY_ED" > ~/.ssh/id_ed25519
+            chmod 600 ~/.ssh/id_ed25519
+          fi
+          if [ -n "${KEY_RSA:-}" ]; then
+            printf '%s\n' "$KEY_RSA" > ~/.ssh/id_rsa
+            chmod 600 ~/.ssh/id_rsa
+          fi
+          ssh-keyscan -T 15 -H 171.22.26.172 >> ~/.ssh/known_hosts 2>/dev/null || true
+          for i in 1 2 3 4 5; do
+            if ssh -o BatchMode=yes -o ConnectTimeout=20 -o StrictHostKeyChecking=accept-new \
+              root@171.22.26.172 "HOME_IP=202.133.89.35; echo unban \$HOME_IP; command -v fail2ban-client >/dev/null && fail2ban-client set sshd unbanip \$HOME_IP || true; command -v fail2ban-client >/dev/null && fail2ban-client status sshd | head -40 || true; iptables -D INPUT -s \$HOME_IP -j DROP 2>/dev/null || true; iptables -D INPUT -s \$HOME_IP -j REJECT 2>/dev/null || true; echo UNBAN_OK; hostname"; then
+              echo "remote unban succeeded on try $i"
+              exit 0
+            fi
+            echo "retry $i..."
+            sleep 5
+          done
+          echo "SSH from Actions to VPS failed" >&2
+          exit 1
