@@ -1,0 +1,44 @@
+name: apply-og
+on: workflow_dispatch
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Apply OG fix on VPS
+        env:
+          KEY_RSA: ${{ secrets.VPS_SSH_KEY_RSA }}
+          KEY_ED: ${{ secrets.VPS_SSH_KEY_ED25519 }}
+        run: |
+          set +x
+          set -euo pipefail
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$KEY_RSA" > ~/.ssh/id_rsa
+          printf '%s\n' "$KEY_ED" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_rsa ~/.ssh/id_ed25519
+          ssh-keygen -y -f ~/.ssh/id_rsa >/dev/null
+          ssh-keygen -y -f ~/.ssh/id_ed25519 >/dev/null
+          try_key() {
+            local key="$1"
+            echo "trying $key"
+            ssh -i "$key" -o IdentitiesOnly=yes -o BatchMode=yes \
+              -o StrictHostKeyChecking=accept-new -o ConnectTimeout=20 \
+              root@171.22.26.172 'echo SSH_OK; hostname' && return 0
+            return 1
+          }
+          KEY=""
+          if try_key ~/.ssh/id_rsa; then KEY=~/.ssh/id_rsa; fi
+          if [ -z "$KEY" ] && try_key ~/.ssh/id_ed25519; then KEY=~/.ssh/id_ed25519; fi
+          if [ -z "$KEY" ]; then
+            echo "NO_KEY_ACCEPTED"
+            exit 1
+          fi
+          echo "KEY_OK"
+          ssh -i "$KEY" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            root@171.22.26.172 'bash -s' << 'REMOTE'
+          set -euo pipefail
+          curl -fsSL https://raw.githubusercontent.com/Ghazalara24/nokhbegan-og-tmp/main/vps-console-apply-og-fix.sh -o /tmp/apply-og.sh
+          bash /tmp/apply-og.sh
+          REMOTE
